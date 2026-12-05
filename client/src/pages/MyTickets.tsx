@@ -1,29 +1,16 @@
 import { useEffect, useState, useCallback } from "react";
 import { Link } from "react-router-dom";
-import { useRequester } from "../context/RequesterContext.js";
 import { fetchTickets, TicketListItem } from "../api/tickets.js";
 import { fetchCategories, Category } from "../api/categories.js";
 import { useIsMobile } from "../hooks/useIsMobile.js";
+import { PriorityBadge, StatusBadge } from "../components/Badges.js";
 
 type LoadState = "loading" | "success" | "error";
 
-const PRIORITY_BADGE: Record<string, string> = {
-    LOW: "bg-light text-success border border-success",
-    MEDIUM: "bg-warning-subtle text-warning-emphasis",
-    HIGH: "bg-danger-subtle text-danger-emphasis",
-};
 
-function PriorityBadge({ value }: { value: string | null }) {
-    if (!value) return <span className="text-muted small">—</span>;
-    return <span className={`badge ${PRIORITY_BADGE[value] ?? "bg-secondary"}`}>{value}</span>;
-}
-
-function StatusBadge({ value }: { value: string }) {
-    return <span className="badge" style={{ backgroundColor: "#EAF6EF", color: "#0B7A46" }}>{value}</span>;
-}
 
 export default function MyTickets() {
-    const { requester } = useRequester();
+
 
     const [loadState, setLoadState] = useState<LoadState>("loading");
     const [errorMessage, setErrorMessage] = useState("");
@@ -44,10 +31,10 @@ export default function MyTickets() {
     const hasActiveFilters = search !== "" || categoryId !== "" || requestedPriority !== "";
 
     const load = useCallback(async () => {
-        if (!requester) return;
+
         setLoadState("loading");
         try {
-            const res = await fetchTickets(requester.id, {
+            const res = await fetchTickets({
                 search: search || undefined,
                 categoryId: categoryId ? Number(categoryId) : undefined,
                 requestedPriority: (requestedPriority as "LOW" | "MEDIUM" | "HIGH") || undefined,
@@ -62,11 +49,9 @@ export default function MyTickets() {
             setErrorMessage(err instanceof Error ? err.message : "Failed to load tickets.");
             setLoadState("error");
         }
-    }, [requester, search, categoryId, requestedPriority, sortBy, sortOrder, page]);
+    }, [search, categoryId, requestedPriority, sortBy, sortOrder, page]);
 
-    useEffect(() => {
-        setPage(1);
-    }, [requester?.id]);
+
 
     useEffect(() => {
         load();
