@@ -74,6 +74,7 @@ export interface StaffTicketDetail {
     ticketOwnerId: number | null;
     ticketOwnerName: string | null;
     requesterConfirmedResolved: boolean;
+    version?: number;
     allowedTransitions: TicketStatus[];
     attachments: AttachmentMeta[];
     createdAt: string;
@@ -88,6 +89,15 @@ export async function fetchStaffTicket(ticketId: number): Promise<StaffTicketDet
     return res.json();
 }
 
+export class StaleTicketError extends Error {
+    currentTicket?: StaffTicketDetail;
+    constructor(message: string, currentTicket?: StaffTicketDetail) {
+        super(message);
+        this.name = "StaleTicketError";
+        this.currentTicket = currentTicket;
+    }
+}
+
 // Every operation answers with the updated detail, so the screen simply replaces its state.
 async function staffPatch(path: string, body: object, fallback: string): Promise<StaffTicketDetail> {
     const res = await apiFetch(path, {
@@ -96,24 +106,47 @@ async function staffPatch(path: string, body: object, fallback: string): Promise
         body: JSON.stringify(body),
     });
     if (res.status === 403) throw new ForbiddenError();
+    if (res.status === 409) {
+        const data = await res.json().catch(() => null);
+        if (data?.error?.code === "STALE_TICKET_UPDATE") {
+            throw new StaleTicketError(data.error.message || fallback, data.currentTicket);
+        }
+        throw new Error(data?.error?.message || fallback);
+    }
     if (!res.ok) throw new Error(await readErrorMessage(res, fallback));
     return res.json();
 }
 
-export function claimTicket(ticketId: number): Promise<StaffTicketDetail> {
-    return staffPatch(`/api/staff/tickets/${ticketId}/claim`, {}, "Failed to claim the ticket.");
+export function claimTicket(ticketId: number, version?: number): Promise<StaffTicketDetail> {
+    return staffPatch(
+        `/api/staff/tickets/${ticketId}/claim`,
+        version !== undefined ? { version } : {},
+        "Failed to claim the ticket."
+    );
 }
 
-export function assignTicket(ticketId: number, ticketOwnerId: number): Promise<StaffTicketDetail> {
-    return staffPatch(`/api/staff/tickets/${ticketId}/assign`, { ticketOwnerId }, "Failed to assign the ticket.");
+export function assignTicket(ticketId: number, ticketOwnerId: number, version?: number): Promise<StaffTicketDetail> {
+    return staffPatch(
+        `/api/staff/tickets/${ticketId}/assign`,
+        version !== undefined ? { ticketOwnerId, version } : { ticketOwnerId },
+        "Failed to assign the ticket."
+    );
 }
 
-export function setItPriority(ticketId: number, itPriority: RequestedPriority): Promise<StaffTicketDetail> {
-    return staffPatch(`/api/staff/tickets/${ticketId}/priority`, { itPriority }, "Failed to update the priority.");
+export function setItPriority(ticketId: number, itPriority: RequestedPriority, version?: number): Promise<StaffTicketDetail> {
+    return staffPatch(
+        `/api/staff/tickets/${ticketId}/priority`,
+        version !== undefined ? { itPriority, version } : { itPriority },
+        "Failed to update the priority."
+    );
 }
 
-export function setTicketStatus(ticketId: number, status: TicketStatus): Promise<StaffTicketDetail> {
-    return staffPatch(`/api/staff/tickets/${ticketId}/status`, { status }, "Failed to update the status.");
+export function setTicketStatus(ticketId: number, status: TicketStatus, version?: number): Promise<StaffTicketDetail> {
+    return staffPatch(
+        `/api/staff/tickets/${ticketId}/status`,
+        version !== undefined ? { status, version } : { status },
+        "Failed to update the status."
+    );
 }
 
 export async function downloadStaffAttachment(attachmentId: number): Promise<Blob> {
