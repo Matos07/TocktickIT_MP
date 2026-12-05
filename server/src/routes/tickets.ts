@@ -6,6 +6,7 @@ import { requireAuth, requirePasswordChanged, requireRole } from "../middleware/
 import { commentsRouter } from "./comments.js";
 import { parseTicketListQuery } from "../lib/ticketQuery.js";
 import { internalNotesRouter } from "./internalNotes.js";
+import { actionsTakenRouter } from "./actionsTaken.js";
 
 export const ticketsRouter = Router();
 
@@ -14,6 +15,7 @@ export const ticketsRouter = Router();
 // from anything the client sends (header, body, or query string).
 ticketsRouter.use(requireAuth, requirePasswordChanged);
 ticketsRouter.use("/:id/internal-notes", internalNotesRouter);
+ticketsRouter.use("/:id/actions-taken", actionsTakenRouter);
 
 // BR-01: ticketNumber = TKT-{creation year}-{6-digit zero-padded, based on id}.
 function generateTicketNumber(id: number, createdAt: Date): string {
