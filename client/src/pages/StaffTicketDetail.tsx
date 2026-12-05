@@ -9,6 +9,7 @@ import {
     setItPriority,
     setTicketStatus,
     StaffTicketDetail as TicketDetailData,
+    StaleTicketError,
 } from "../api/staff.js";
 import { ForbiddenError } from "../api/http.js";
 import { RequestedPriority, TicketNotFoundError, TicketStatus } from "../api/tickets.js";
@@ -121,7 +122,11 @@ export default function StaffTicketDetail() {
                 return;
             }
             setActionError(err instanceof Error ? err.message : "The change could not be saved.");
-            await load(true); // resync: someone else may have changed the ticket
+            if (err instanceof StaleTicketError && err.currentTicket) {
+                setTicket(err.currentTicket);
+            } else {
+                await load(true); // resync: someone else may have changed the ticket
+            }
         } finally {
             setSaving(false);
             setPendingStatus(null);
@@ -132,11 +137,22 @@ export default function StaffTicketDetail() {
 
     function handleOwnerChange(e: ChangeEvent<HTMLSelectElement>) {
         const ownerId = Number(e.target.value);
-        if (ownerId) runAction(() => assignTicket(current.id, ownerId));
+        if (ownerId) {
+            runAction(() =>
+                current.version !== undefined
+                    ? assignTicket(current.id, ownerId, current.version)
+                    : assignTicket(current.id, ownerId)
+            );
+        }
     }
 
     function handlePriorityChange(e: ChangeEvent<HTMLSelectElement>) {
-        runAction(() => setItPriority(current.id, e.target.value as RequestedPriority));
+        const nextPriority = e.target.value as RequestedPriority;
+        runAction(() =>
+            current.version !== undefined
+                ? setItPriority(current.id, nextPriority, current.version)
+                : setItPriority(current.id, nextPriority)
+        );
     }
 
     function handleStatusChange(e: ChangeEvent<HTMLSelectElement>) {
@@ -146,7 +162,11 @@ export default function StaffTicketDetail() {
             setPendingStatus(next); // nothing is sent until the user confirms
             return;
         }
-        runAction(() => setTicketStatus(current.id, next));
+        runAction(() =>
+            current.version !== undefined
+                ? setTicketStatus(current.id, next, current.version)
+                : setTicketStatus(current.id, next)
+        );
     }
 
     const ownerListed = current.ticketOwnerId === null || assignees.some((a) => a.id === current.ticketOwnerId);
@@ -235,7 +255,13 @@ export default function StaffTicketDetail() {
                                 {current.ticketOwnerId === null && (
                                     <button
                                         className="btn btn-success text-nowrap"
-                                        onClick={() => runAction(() => claimTicket(current.id))}
+                                        onClick={() =>
+                                            runAction(() =>
+                                                current.version !== undefined
+                                                    ? claimTicket(current.id, current.version)
+                                                    : claimTicket(current.id)
+                                            )
+                                        }
                                         disabled={saving}
                                     >
                                         Claim this ticket
@@ -294,7 +320,13 @@ export default function StaffTicketDetail() {
                             <span>{CONFIRM_MESSAGES[pendingStatus]}</span>
                             <button
                                 className="btn btn-danger btn-sm"
-                                onClick={() => runAction(() => setTicketStatus(current.id, pendingStatus))}
+                                onClick={() =>
+                                    runAction(() =>
+                                        current.version !== undefined
+                                            ? setTicketStatus(current.id, pendingStatus, current.version)
+                                            : setTicketStatus(current.id, pendingStatus)
+                                    )
+                                }
                                 disabled={saving}
                             >
                                 Confirm
