@@ -7,6 +7,7 @@ import {
     TicketNotFoundError,
 } from "../api/tickets.js";
 import AttachmentSection from "../components/AttachmentSection.js";
+import ActionsTakenSection from "../components/ActionsTakenSection.js";
 import CommentsSection from "../components/CommentsSection.js";
 import { PriorityBadge, StatusBadge } from "../components/Badges.js";
 type LoadState = "loading" | "success" | "not-found" | "error";
@@ -160,6 +161,7 @@ export default function TicketDetail() {
             </div>
 
             <AttachmentSection ticketId={ticket.id} attachments={ticket.attachments} onChange={load} />
+            <ActionsTakenSection ticketId={ticket.id} readOnly />
             <CommentsSection ticketId={ticket.id} />
         </div>
     );

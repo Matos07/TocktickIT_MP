@@ -17,6 +17,7 @@ import { PriorityBadge } from "../components/Badges.js";
 import CommentsSection from "../components/CommentsSection.js";
 import InternalNotesSection from "../components/InternalNotesSection.js";
 import StaffAttachmentList from "../components/StaffAttachmentList.js";
+import ActionsTakenSection from "../components/ActionsTakenSection.js";
 import { PRIORITY_LABEL, STATUS_LABEL } from "../lib/labels.js";
 import { Forbidden } from "../routes/RequireRole.js";
 
@@ -358,6 +359,7 @@ export default function StaffTicketDetail() {
             </div>
 
             <StaffAttachmentList attachments={current.attachments} />
+            <ActionsTakenSection ticketId={current.id} />
             <CommentsSection ticketId={current.id} />
             <InternalNotesSection ticketId={current.id} />
         </div>
