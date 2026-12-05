@@ -1,62 +1,38 @@
-// import { useState } from "react";
-// import { checkSystem, Category } from "./api.ts";
-// import { Routes, Route, Link } from "react-router-dom";
-// import RequesterSelection from "./pages/RequesterSelection.js";
-// import { RequireRequester } from "./routes/RequireRequester.js";
-// import { useRequester } from "./context/RequesterContext.js";
-
-// // UI states you must handle for Issue 4: idle, loading, success, error.
-// type UiState = "idle" | "loading" | "success" | "error";
-
-// function AppShell() {
-//   const { requester, clearRequester } = useRequester();
-
-//   return (
-//     <div>
-//       <nav className="navbar navbar-dark" style={{ backgroundColor: "#006B3C" }}>
-//         <div className="container">
-//           <Link className="navbar-brand" to="/">
-//             TokTickIT
-//           </Link>
-//           {requester && (
-//             <div className="d-flex align-items-center gap-3 text-white">
-//               <span>{requester.name}</span>
-//               <button className="btn btn-outline-light btn-sm" onClick={clearRequester}>
-//                 Change Requester
-//               </button>
-//             </div>
-//           )}
-//         </div>
-//       </nav>
-
-//       <div className="container py-5">
-//         <p>Placeholder — My Tickets / Create Ticket screens land in Issues 5 & 7.</p>
-//       </div>
-//     </div>
-//   );
-// }
-
-// export default function App() {
-//   return (
-//     <Routes>
-//       <Route path="/select-requester" element={<RequesterSelection />} />
-//       <Route element={<RequireRequester />}>
-//         <Route path="/" element={<AppShell />} />
-//       </Route>
-//     </Routes>
-//   );
-// }
-
-import { Routes, Route, Link } from "react-router-dom";
-import RequesterSelection from "./pages/RequesterSelection.js";
+import { Routes, Route, Link, Navigate, useNavigate } from "react-router-dom";
 import CreateTicket from "./pages/CreateTicket.js";
-import { RequireRequester } from "./routes/RequireRequester.js";
-import { useRequester } from "./context/RequesterContext.js";
 import MyTickets from "./pages/MyTickets.js";
 import TicketDetail from "./pages/TicketDetail.js";
+import StaffTicketQueue from "./pages/StaffTicketQueue.js";
+import StaffTicketDetail from "./pages/StaffTicketDetail.js";
+import UserManagement from "./pages/UserManagement.js";
+import Login from "./pages/Login.js";
+import ChangePassword from "./pages/ChangePassword.js";
+import { RequireAuth } from "./routes/RequireAuth.js";
+import { RequireRole } from "./routes/RequireRole.js";
+import { RoleBadge } from "./components/Badges.js";
+import { useAuth } from "./context/AuthContext.js";
+import { logout } from "./api/auth.js";
+
+// "/" is the role-aware home: Requesters see My Tickets, IT Staff the queue,
+// and Administrators their own job, User Management.
+function Home() {
+  const { user } = useAuth();
+  if (user?.role === "REQUESTER") return <MyTickets />;
+  return <Navigate to={user?.role === "ADMINISTRATOR" ? "/admin/users" : "/queue"} replace />;
+}
 
 function AppShell() {
-  const { requester, clearRequester } = useRequester();
+  const { user, setUser } = useAuth();
+  const navigate = useNavigate();
+
+  async function handleLogout() {
+    try {
+      await logout(); // deletes the session server-side (BR-09)
+    } finally {
+      setUser(null);
+      navigate("/login", { replace: true });
+    }
+  }
 
   return (
     <div>
@@ -65,19 +41,34 @@ function AppShell() {
           <Link className="navbar-brand" to="/">
             TokTickIT
           </Link>
-          <div className="d-flex gap-3">
-            <Link className="nav-link text-white" to="/">
-              My Tickets
-            </Link>
-            <Link className="nav-link text-white" to="/create-ticket">
-              Create Ticket
-            </Link>
-          </div>
-          {requester && (
+          {user?.role === "REQUESTER" && (
+            <div className="d-flex gap-3">
+              <Link className="nav-link text-white" to="/">
+                My Tickets
+              </Link>
+              <Link className="nav-link text-white" to="/create-ticket">
+                Create Ticket
+              </Link>
+            </div>
+          )}
+          {(user?.role === "IT_STAFF" || user?.role === "ADMINISTRATOR") && (
+            <div className="d-flex gap-3">
+              <Link className="nav-link text-white" to="/queue">
+                Ticket Queue
+              </Link>
+              {user.role === "ADMINISTRATOR" && (
+                <Link className="nav-link text-white" to="/admin/users">
+                  Users
+                </Link>
+              )}
+            </div>
+          )}
+          {user && (
             <div className="d-flex align-items-center gap-3 text-white">
-              <span>{requester.name}</span>
-              <button className="btn btn-outline-light btn-sm" onClick={clearRequester}>
-                Change Requester
+              <span>{user.name}</span>
+              <RoleBadge value={user.role} />
+              <button className="btn btn-outline-light btn-sm" onClick={handleLogout}>
+                Logout
               </button>
             </div>
           )}
@@ -86,9 +77,18 @@ function AppShell() {
 
       <div className="container py-5">
         <Routes>
-          <Route path="/" element={<MyTickets />} />
-          <Route path="/create-ticket" element={<CreateTicket />} />
-          <Route path="/tickets/:id" element={<TicketDetail />} />
+          <Route path="/" element={<Home />} />
+          <Route element={<RequireRole roles={["REQUESTER"]} />}>
+            <Route path="/create-ticket" element={<CreateTicket />} />
+            <Route path="/tickets/:id" element={<TicketDetail />} />
+          </Route>
+          <Route element={<RequireRole roles={["IT_STAFF", "ADMINISTRATOR"]} />}>
+            <Route path="/queue" element={<StaffTicketQueue />} />
+            <Route path="/staff/tickets/:id" element={<StaffTicketDetail />} />
+          </Route>
+          <Route element={<RequireRole roles={["ADMINISTRATOR"]} />}>
+            <Route path="/admin/users" element={<UserManagement />} />
+          </Route>
         </Routes>
       </div>
     </div>
@@ -98,8 +98,11 @@ function AppShell() {
 export default function App() {
   return (
     <Routes>
-      <Route path="/select-requester" element={<RequesterSelection />} />
-      <Route element={<RequireRequester />}>
+      <Route path="/login" element={<Login />} />
+      <Route element={<RequireAuth allowPasswordChange />}>
+        <Route path="/change-password" element={<ChangePassword />} />
+      </Route>
+      <Route element={<RequireAuth />}>
         <Route path="/*" element={<AppShell />} />
       </Route>
     </Routes>
