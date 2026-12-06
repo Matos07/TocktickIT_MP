@@ -33,7 +33,7 @@ Configure the environment variables for both the client and server:
   ```
 
 ### 3. Dependency Installation & Database Initialization
-Install dependencies and run Prisma migrations:
+Install dependencies and run Prisma migrations and seed data:
 
 #### Client Setup
 ```bash
@@ -46,8 +46,11 @@ npm install
 cd server
 npm install
 npx prisma generate
-npx prisma migrate dev --name init
+npx prisma migrate deploy
+npm run prisma:seed
 ```
+
+> **Local Development Seeded Accounts:** `npm run prisma:seed` creates local-only demo accounts (Requesters, IT Staff, and Administrator) with initial password `Password123!` (`mustChangePassword: true`), plus example Tickets across all 8 statuses and example Actions Taken. Never use these credentials outside local development.
 
 ---
 
@@ -70,5 +73,15 @@ Open [http://localhost:5173](http://localhost:5173) in your browser.
 
 ## Running Tests
 
-- **Client Tests**: Run `npm run test` inside the `client` directory.
-- **Server Tests**: Run `npm run test` inside the `server` directory.
+- **Client Tests (Vitest + RTL)**:
+  ```bash
+  cd client && npm run test
+  ```
+- **Server Tests (Vitest + Supertest, Labs 1–4)**:
+  ```bash
+  cd server && npm run test -- tests/lab-01 tests/lab-02/create-ticket.api.test.ts tests/lab-02/my-tickets.api.test.ts tests/lab-02/attachments.api.test.ts tests/lab-03 tests/lab-04
+  ```
+- **End-to-End & Responsive Tests (Playwright, from repo root)**:
+  ```bash
+  npx playwright test e2e/lab-03 e2e/lab-04
+  ```
