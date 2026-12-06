@@ -1,10 +1,12 @@
-import { Routes, Route, Link, Navigate, useNavigate } from "react-router-dom";
+import { Routes, Route, Link, NavLink, Navigate, useNavigate } from "react-router-dom";
 import CreateTicket from "./pages/CreateTicket.js";
 import MyTickets from "./pages/MyTickets.js";
 import TicketDetail from "./pages/TicketDetail.js";
 import StaffTicketQueue from "./pages/StaffTicketQueue.js";
 import StaffTicketDetail from "./pages/StaffTicketDetail.js";
 import UserManagement from "./pages/UserManagement.js";
+import RequesterDashboard from "./pages/RequesterDashboard.js";
+import StaffDashboard from "./pages/StaffDashboard.js";
 import Login from "./pages/Login.js";
 import ChangePassword from "./pages/ChangePassword.js";
 import { RequireAuth } from "./routes/RequireAuth.js";
@@ -20,6 +22,15 @@ function Home() {
   if (user?.role === "REQUESTER") return <MyTickets />;
   return <Navigate to={user?.role === "ADMINISTRATOR" ? "/admin/users" : "/queue"} replace />;
 }
+
+function DashboardHome() {
+  const { user } = useAuth();
+  if (user?.role === "REQUESTER") return <RequesterDashboard />;
+  return <StaffDashboard />;
+}
+
+const navLinkClass = ({ isActive }: { isActive: boolean }) =>
+  `nav-link text-white${isActive ? " fw-semibold text-decoration-underline" : ""}`;
 
 function AppShell() {
   const { user, setUser } = useAuth();
@@ -43,23 +54,29 @@ function AppShell() {
           </Link>
           {user?.role === "REQUESTER" && (
             <div className="d-flex gap-3">
-              <Link className="nav-link text-white" to="/">
+              <NavLink className={navLinkClass} to="/dashboard">
+                Dashboard
+              </NavLink>
+              <NavLink className={navLinkClass} to="/" end>
                 My Tickets
-              </Link>
-              <Link className="nav-link text-white" to="/create-ticket">
+              </NavLink>
+              <NavLink className={navLinkClass} to="/create-ticket">
                 Create Ticket
-              </Link>
+              </NavLink>
             </div>
           )}
           {(user?.role === "IT_STAFF" || user?.role === "ADMINISTRATOR") && (
             <div className="d-flex gap-3">
-              <Link className="nav-link text-white" to="/queue">
+              <NavLink className={navLinkClass} to="/dashboard">
+                Dashboard
+              </NavLink>
+              <NavLink className={navLinkClass} to="/queue">
                 Ticket Queue
-              </Link>
+              </NavLink>
               {user.role === "ADMINISTRATOR" && (
-                <Link className="nav-link text-white" to="/admin/users">
+                <NavLink className={navLinkClass} to="/admin/users">
                   Users
-                </Link>
+                </NavLink>
               )}
             </div>
           )}
@@ -78,6 +95,7 @@ function AppShell() {
       <div className="container py-5">
         <Routes>
           <Route path="/" element={<Home />} />
+          <Route path="/dashboard" element={<DashboardHome />} />
           <Route element={<RequireRole roles={["REQUESTER"]} />}>
             <Route path="/create-ticket" element={<CreateTicket />} />
             <Route path="/tickets/:id" element={<TicketDetail />} />

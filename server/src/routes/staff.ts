@@ -32,6 +32,24 @@ function serverError(res: Response, route: string, err: unknown, message: string
     res.status(500).json({ error: { code: "SERVER_ERROR", message } });
 }
 
+function parseExpectedVersion(raw: unknown): { ok: true; version?: number } | { ok: false } {
+    if (raw === undefined) return { ok: true };
+    if (typeof raw === "number" && Number.isInteger(raw) && raw > 0) return { ok: true, version: raw };
+    return { ok: false };
+}
+
+async function sendStaleConflict(res: Response, ticketId: number) {
+    const currentTicket = await findTicketDetail(ticketId);
+    if (!currentTicket) return notFound(res);
+    res.status(409).json({
+        error: {
+            code: "STALE_TICKET_UPDATE",
+            message: "This ticket was updated by another user. Please refresh and try again.",
+        },
+        currentTicket,
+    });
+}
+
 // One shape for the detail screen and for every PATCH response, so the UI can simply replace its state.
 async function findTicketDetail(ticketId: number) {
     const ticket = await getPrisma().ticket.findUnique({
@@ -49,6 +67,7 @@ async function findTicketDetail(ticketId: number) {
             currentStatus: true,
             ticketOwnerId: true,
             requesterConfirmedResolved: true,
+            version: true,
             createdAt: true,
             updatedAt: true,
             requester: { select: { name: true } },
@@ -160,18 +179,31 @@ staffRouter.get("/tickets/:id", async (req: Request, res: Response) => {
 staffRouter.patch("/tickets/:id/claim", async (req: Request, res: Response) => {
     const ticketId = parseId(req.params.id);
     if (!ticketId) return notFound(res);
+    const v = parseExpectedVersion(req.body?.version);
+    if (!v.ok) {
+        return badRequest(res, "VALIDATION_ERROR", "Version is invalid.", { version: "version must be a positive integer." });
+    }
     const userId = req.user!.id;
 
     try {
         const outcome = await getPrisma().$transaction(async (tx) => {
             const claimed = await tx.ticket.updateMany({
-                where: { id: ticketId, OR: [{ ticketOwnerId: null }, { ticketOwnerId: userId }] },
-                data: { ticketOwnerId: userId },
+                where: {
+                    id: ticketId,
+                    OR: [{ ticketOwnerId: null }, { ticketOwnerId: userId }],
+                    ...(v.version !== undefined ? { version: v.version } : {}),
+                },
+                data: { ticketOwnerId: userId, version: { increment: 1 } },
             });
 
             if (claimed.count === 0) {
-                const exists = await tx.ticket.findUnique({ where: { id: ticketId }, select: { id: true } });
-                return exists ? "conflict" : "not-found";
+                const exists = await tx.ticket.findUnique({
+                    where: { id: ticketId },
+                    select: { id: true, ticketOwnerId: true, version: true },
+                });
+                if (!exists) return "not-found";
+                if (exists.ticketOwnerId !== null && exists.ticketOwnerId !== userId) return "owned-conflict";
+                return "stale-conflict";
             }
 
             // BR-14: claiming a ticket that is still New also opens it.
@@ -180,7 +212,8 @@ staffRouter.patch("/tickets/:id/claim", async (req: Request, res: Response) => {
         });
 
         if (outcome === "not-found") return notFound(res);
-        if (outcome === "conflict") {
+        if (outcome === "stale-conflict") return await sendStaleConflict(res, ticketId);
+        if (outcome === "owned-conflict") {
             res.status(409).json({
                 error: {
                     code: "TICKET_ALREADY_OWNED",
@@ -200,6 +233,10 @@ staffRouter.patch("/tickets/:id/claim", async (req: Request, res: Response) => {
 staffRouter.patch("/tickets/:id/assign", async (req: Request, res: Response) => {
     const ticketId = parseId(req.params.id);
     if (!ticketId) return notFound(res);
+    const v = parseExpectedVersion(req.body?.version);
+    if (!v.ok) {
+        return badRequest(res, "VALIDATION_ERROR", "Version is invalid.", { version: "version must be a positive integer." });
+    }
 
     const target = req.body?.ticketOwnerId;
     if (typeof target !== "number" || !Number.isInteger(target) || target <= 0) {
@@ -219,8 +256,11 @@ staffRouter.patch("/tickets/:id/assign", async (req: Request, res: Response) => 
             return badRequest(res, "INVALID_ASSIGNEE", "The new owner must be an active IT Staff or Administrator user.");
         }
 
-        const updated = await prisma.ticket.updateMany({ where: { id: ticketId }, data: { ticketOwnerId: newOwner.id } });
-        if (updated.count === 0) return notFound(res);
+        const updated = await prisma.ticket.updateMany({
+            where: { id: ticketId, ...(v.version !== undefined ? { version: v.version } : {}) },
+            data: { ticketOwnerId: newOwner.id, version: { increment: 1 } },
+        });
+        if (updated.count === 0) return await sendStaleConflict(res, ticketId);
 
         res.status(200).json(await findTicketDetail(ticketId));
     } catch (err) {
@@ -232,6 +272,10 @@ staffRouter.patch("/tickets/:id/assign", async (req: Request, res: Response) => 
 staffRouter.patch("/tickets/:id/priority", async (req: Request, res: Response) => {
     const ticketId = parseId(req.params.id);
     if (!ticketId) return notFound(res);
+    const v = parseExpectedVersion(req.body?.version);
+    if (!v.ok) {
+        return badRequest(res, "VALIDATION_ERROR", "Version is invalid.", { version: "version must be a positive integer." });
+    }
 
     const itPriority = req.body?.itPriority;
     if (typeof itPriority !== "string" || !VALID_PRIORITIES.has(itPriority)) {
@@ -242,10 +286,10 @@ staffRouter.patch("/tickets/:id/priority", async (req: Request, res: Response) =
 
     try {
         const updated = await getPrisma().ticket.updateMany({
-            where: { id: ticketId },
-            data: { itPriority: itPriority as "LOW" | "MEDIUM" | "HIGH" },
+            where: { id: ticketId, ...(v.version !== undefined ? { version: v.version } : {}) },
+            data: { itPriority: itPriority as "LOW" | "MEDIUM" | "HIGH", version: { increment: 1 } },
         });
-        if (updated.count === 0) return notFound(res);
+        if (updated.count === 0) return await sendStaleConflict(res, ticketId);
 
         res.status(200).json(await findTicketDetail(ticketId));
     } catch (err) {
@@ -257,6 +301,10 @@ staffRouter.patch("/tickets/:id/priority", async (req: Request, res: Response) =
 staffRouter.patch("/tickets/:id/status", async (req: Request, res: Response) => {
     const ticketId = parseId(req.params.id);
     if (!ticketId) return notFound(res);
+    const v = parseExpectedVersion(req.body?.version);
+    if (!v.ok) {
+        return badRequest(res, "VALIDATION_ERROR", "Version is invalid.", { version: "version must be a positive integer." });
+    }
 
     const next = req.body?.status;
     if (!isTicketStatus(next)) {
@@ -266,8 +314,12 @@ staffRouter.patch("/tickets/:id/status", async (req: Request, res: Response) => 
     try {
         const prisma = getPrisma();
 
-        const ticket = await prisma.ticket.findUnique({ where: { id: ticketId }, select: { currentStatus: true } });
+        const ticket = await prisma.ticket.findUnique({ where: { id: ticketId }, select: { currentStatus: true, version: true } });
         if (!ticket) return notFound(res);
+
+        if (v.version !== undefined && ticket.version !== v.version) {
+            return await sendStaleConflict(res, ticketId);
+        }
 
         if (!isTransitionAllowed(ticket.currentStatus, next)) {
             res.status(400).json({
@@ -282,19 +334,19 @@ staffRouter.patch("/tickets/:id/status", async (req: Request, res: Response) => 
 
         // Conditional write: if someone moved the ticket in the meantime, nothing is overwritten.
         const updated = await prisma.ticket.updateMany({
-            where: { id: ticketId, currentStatus: ticket.currentStatus },
+            where: {
+                id: ticketId,
+                currentStatus: ticket.currentStatus,
+                ...(v.version !== undefined ? { version: v.version } : {}),
+            },
             data: {
                 currentStatus: next,
+                version: { increment: 1 },
                 // BR-28: a reopened ticket lets the Requester flag it as resolved again.
                 ...(next === "REOPENED" ? { requesterConfirmedResolved: false } : {}),
             },
         });
-        if (updated.count === 0) {
-            res.status(409).json({
-                error: { code: "STATUS_CHANGED", message: "The ticket status changed in the meantime. Reload and try again." },
-            });
-            return;
-        }
+        if (updated.count === 0) return await sendStaleConflict(res, ticketId);
 
         res.status(200).json(await findTicketDetail(ticketId));
     } catch (err) {

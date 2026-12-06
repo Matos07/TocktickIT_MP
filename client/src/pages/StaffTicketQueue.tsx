@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState, ChangeEvent } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useContext, useEffect, useRef, useState, ChangeEvent } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { AuthContext } from "../context/AuthContext.js";
 import { Assignee, claimTicket, fetchAssignees, fetchStaffTickets, StaffTicketListItem } from "../api/staff.js";
 import { fetchCategories, Category } from "../api/categories.js";
 import { ForbiddenError } from "../api/http.js";
@@ -47,6 +48,12 @@ function OwnerCell({
 
 export default function StaffTicketQueue() {
     const isMobile = useIsMobile();
+    const [searchParams] = useSearchParams();
+    const user = useContext(AuthContext)?.user ?? null;
+
+    const initialStatus = searchParams.get("status") ?? "";
+    const rawOwner = searchParams.get("owner") ?? "";
+    const initialOwner = rawOwner === "me" && user ? String(user.id) : rawOwner;
 
     const [loadState, setLoadState] = useState<LoadState>("loading");
     const [errorMessage, setErrorMessage] = useState("");
@@ -57,8 +64,8 @@ export default function StaffTicketQueue() {
     const [assignees, setAssignees] = useState<Assignee[]>([]);
 
     const [search, setSearch] = useState("");
-    const [status, setStatus] = useState("");
-    const [ownerId, setOwnerId] = useState("");
+    const [status, setStatus] = useState(initialStatus);
+    const [ownerId, setOwnerId] = useState(initialOwner);
     const [categoryId, setCategoryId] = useState("");
     const [requestedPriority, setRequestedPriority] = useState("");
     const [itPriority, setItPriority] = useState("");
