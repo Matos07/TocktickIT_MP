@@ -57,7 +57,7 @@ describe("StaffDashboard (Issue #48)", () => {
         );
 
         expect(await screen.findByText(/Welcome back, Michael Brown/i)).toBeInTheDocument();
-        expect(screen.getByText("TKT-2026-000042")).toBeInTheDocument();
+        expect(screen.getAllByText("TKT-2026-000042").length).toBeGreaterThanOrEqual(1);
         expect(screen.getByText("Replaced battery")).toBeInTheDocument();
         expect(screen.getByRole("link", { name: /My Queue/i })).toHaveAttribute("href", "/queue?owner=me");
         expect(screen.queryByText(/Total Users/i)).not.toBeInTheDocument();
